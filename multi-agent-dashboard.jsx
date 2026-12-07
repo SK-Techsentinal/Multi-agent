@@ -57,10 +57,14 @@ function formatTime(date) {
 }
 
 function parseMarkdown(text) {
+  // Escape the whole string first so raw HTML in the model output can't inject
+  // script/markup via dangerouslySetInnerHTML (AD-2); the transforms below add
+  // the intended tags afterwards.
+  text = escHtml(text);
   // Code blocks
   text = text.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     const langLabel = lang ? `<span class="code-lang">${lang}</span>` : "";
-    return `<div class="code-block">${langLabel}<pre><code>${escHtml(code.trim())}</code></pre><button class="copy-code-btn" onclick="copyCode(this)">Copy</button></div>`;
+    return `<div class="code-block">${langLabel}<pre><code>${code.trim()}</code></pre><button class="copy-code-btn" onclick="copyCode(this)">Copy</button></div>`;
   });
   // Inline code
   text = text.replace(/`([^`]+)`/g, "<code class='inline-code'>$1</code>");
