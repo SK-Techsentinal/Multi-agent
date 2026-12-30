@@ -270,8 +270,7 @@ export default function App() {
           color: var(--accent); letter-spacing: -1px;
         }
         .logo-text {
-          font-size: 13px; font-weight: 800; letter-spacing: 0.08em;
-          text-transform: uppercase; color: var(--text); opacity: 0.9;
+          font-size: 12px; font-weight: 800; color: var(--text); opacity: 0.9;
         }
         .toggle-btn {
           background: transparent; border: none; cursor: pointer;

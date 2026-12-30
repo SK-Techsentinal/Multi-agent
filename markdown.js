@@ -33,5 +33,11 @@ export function parseMarkdown(input) {
   // Line breaks
   text = text.replace(/\n/g, "<br/>");
 
-  return text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
+  return (
+    text
+      .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)])
+      // Headings and code blocks have their own spacing, so drop the breaks around them
+      .replace(/(<br\/>)+(?=<h[1-3]>|<div class="code-block">)/g, "")
+      .replace(/(<\/h[1-3]>|<\/button><\/div>)(<br\/>)+/g, "$1")
+  );
 }

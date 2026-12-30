@@ -16,3 +16,9 @@ test("lone asterisks are not turned into italics", () => {
   assert.equal(parseMarkdown("2 * 3 * 4"), "2 * 3 * 4");
   assert.equal(parseMarkdown("an *important* **point**"), "an <em>important</em> <strong>point</strong>");
 });
+
+test("no blank gaps around headings and code blocks", () => {
+  const out = parseMarkdown("## Title\n\nText\n\n```js\nx\n```\n\nMore");
+  assert.ok(out.startsWith("<h2>Title</h2>Text<div"));
+  assert.ok(out.endsWith("</div>More"));
+});
