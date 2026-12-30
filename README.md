@@ -13,9 +13,17 @@ Built with React and Vite, with a small Node.js server that calls the Claude API
 
 ## Demo
 
+**[Try the live demo](https://sk-techsentinal.xyz/Multi-agent/)**
+
 The demo shows the interface with prewritten sample replies. It needs no API key and calls no AI model.
 
-`npm install && npm run demo`
+To run it yourself: `npm install && npm run demo`
+
+## Screenshots
+
+| Developer | Legal | Reporter | Security |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/developer.png" alt="Developer agent start screen on a phone" width="200"> | <img src="docs/screenshots/legal.png" alt="Legal agent start screen on a phone" width="200"> | <img src="docs/screenshots/reporter.png" alt="Reporter agent start screen on a phone" width="200"> | <img src="docs/screenshots/security.png" alt="Security agent start screen on a phone" width="200"> |
 
 ## Run it
 
