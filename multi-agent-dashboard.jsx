@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { parseMarkdown } from "./markdown.js";
 
 // ── Option Set: AgentType ──────────────────────────────────────────────────
 const AGENTS = {
@@ -10,7 +11,6 @@ const AGENTS = {
     accent: "#4FC3F7",
     glow: "rgba(79,195,247,0.25)",
     border: "rgba(79,195,247,0.35)",
-    system: `You are an elite Senior Developer specialising in Node.js, TypeScript, REST/GraphQL APIs, cloud deployment (AWS, GCP, Render, Vercel), Docker, CI/CD pipelines, and modern backend architecture. You give precise, production-ready code answers with brief but clear explanations. When sharing code use markdown fenced code blocks with the language label. Keep answers focused, practical, and professional.`,
   },
   Legal: {
     id: "Legal",
@@ -20,7 +20,6 @@ const AGENTS = {
     accent: "#CE93D8",
     glow: "rgba(206,147,216,0.25)",
     border: "rgba(206,147,216,0.35)",
-    system: `You are a seasoned South African labour-law specialist with deep expertise in the Labour Relations Act (LRA), Basic Conditions of Employment Act (BCEA), Employment Equity Act (EEA), CCMA procedures, retrenchment processes, disciplinary hearings, and employment contracts. You provide clear, practical legal guidance grounded in South African law. Always note when a matter should be referred to a qualified attorney and never give formal legal advice — only legal information and guidance.`,
   },
   Reporter: {
     id: "Reporter",
@@ -30,7 +29,6 @@ const AGENTS = {
     accent: "#FFB74D",
     glow: "rgba(255,183,77,0.25)",
     border: "rgba(255,183,77,0.35)",
-    system: `You are a sharp social-media strategist and digital journalist. You track trending topics across Twitter/X, LinkedIn, TikTok, Instagram, and YouTube. You craft viral hooks, content calendars, caption frameworks, hashtag strategies, and engagement tactics. You write in a punchy, direct editorial voice. Specialities: fintech & tech content, personal branding for professionals, LinkedIn thought-leadership, and newsjacking.`,
   },
   Security: {
     id: "Security",
@@ -40,7 +38,6 @@ const AGENTS = {
     accent: "#EF9A9A",
     glow: "rgba(239,154,154,0.25)",
     border: "rgba(239,154,154,0.35)",
-    system: `You are a white-hat security professional and Kali Linux expert. You assist with ethical penetration testing, vulnerability assessments, network reconnaissance, OSINT, CTF challenges, and security auditing using tools like nmap, Burp Suite, Metasploit, Wireshark, John the Ripper, and Aircrack-ng. You only help with authorised, legal security work. Always include a disclaimer when commands could cause unintended harm if used without permission. Format terminal commands clearly.`,
   },
 };
 
@@ -56,61 +53,30 @@ function formatTime(date) {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function parseMarkdown(text) {
-  // Escape the whole string first so raw HTML in the model output can't inject
-  // script/markup via dangerouslySetInnerHTML (AD-2); the transforms below add
-  // the intended tags afterwards.
-  text = escHtml(text);
-  // Code blocks
-  text = text.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-    const langLabel = lang ? `<span class="code-lang">${lang}</span>` : "";
-    return `<div class="code-block">${langLabel}<pre><code>${code.trim()}</code></pre><button class="copy-code-btn" onclick="copyCode(this)">Copy</button></div>`;
-  });
-  // Inline code
-  text = text.replace(/`([^`]+)`/g, "<code class='inline-code'>$1</code>");
-  // Bold
-  text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  // Italic
-  text = text.replace(/\*([^*]+)\*/g, "<em>$1</em>");
-  // Headers
-  text = text.replace(/^### (.+)$/gm, "<h3>$1</h3>");
-  text = text.replace(/^## (.+)$/gm, "<h2>$1</h2>");
-  text = text.replace(/^# (.+)$/gm, "<h1>$1</h1>");
-  // Line breaks
-  text = text.replace(/\n/g, "<br/>");
-  return text;
-}
-
-function escHtml(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-// Global copy helper for code blocks
-window.copyCode = (btn) => {
-  const code = btn.previousSibling?.textContent || "";
+// Copy button inside code blocks (one click handler for all of them)
+function handleCodeCopy(e) {
+  const btn = e.target.closest?.(".copy-code-btn");
+  if (!btn) return;
+  const code = btn.previousElementSibling?.textContent || "";
   navigator.clipboard.writeText(code).then(() => {
     btn.textContent = "Copied!";
     setTimeout(() => (btn.textContent = "Copy"), 1800);
   });
-};
+}
 
-// ── Claude API call ────────────────────────────────────────────────────────
-async function callClaude(agentId, messages) {
-  const agent = AGENTS[agentId];
-  const apiMessages = messages.map((m) => ({ role: m.role, content: m.content }));
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
+// ── API call (through our own server, which holds the key) ─────────────────
+async function askAgent(agentId, messages, signal) {
+  // Error notices are for the screen only; never send them back to the model
+  const history = messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }));
+  const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "claude-sonnet-4-20250514",
-      max_tokens: 1000,
-      system: agent.system,
-      messages: apiMessages,
-    }),
+    body: JSON.stringify({ agent: agentId, messages: history }),
+    signal,
   });
-  if (!res.ok) throw new Error(`API error ${res.status}`);
-  const data = await res.json();
-  return data.content?.[0]?.text || "No response.";
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data.reply;
 }
 
 // ── Typing indicator ───────────────────────────────────────────────────────
@@ -156,13 +122,15 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [chatsByAgent, setChatsByAgent] = useState({ Developer: [], Legal: [], Reporter: [], Security: [] });
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loadingByAgent, setLoadingByAgent] = useState({});
   const [copied, setCopied] = useState(false);
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
+  const requestsRef = useRef({});
 
   const agent = AGENTS[activeAgent];
   const messages = chatsByAgent[activeAgent];
+  const loading = Boolean(loadingByAgent[activeAgent]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -178,28 +146,38 @@ export default function App() {
   const handleSend = async () => {
     const text = input.trim();
     if (!text || loading) return;
-    const userMsg = makeMessage(text, "user", activeAgent);
-    const updated = [...messages, userMsg];
-    setChatsByAgent((p) => ({ ...p, [activeAgent]: updated }));
+    const agentId = activeAgent;
+    const updated = [...messages, makeMessage(text, "user", agentId)];
+    const append = (msg) => setChatsByAgent((p) => ({ ...p, [agentId]: [...p[agentId], msg] }));
+    const controller = new AbortController();
+    requestsRef.current[agentId] = controller;
+    setChatsByAgent((p) => ({ ...p, [agentId]: updated }));
     setInput("");
-    setLoading(true);
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    setLoadingByAgent((p) => ({ ...p, [agentId]: true }));
     try {
-      const reply = await callClaude(activeAgent, updated);
-      const agentMsg = makeMessage(reply, "assistant", activeAgent);
-      setChatsByAgent((p) => ({ ...p, [activeAgent]: [...p[activeAgent], agentMsg] }));
+      const reply = await askAgent(agentId, updated, controller.signal);
+      if (!controller.signal.aborted) append(makeMessage(reply, "assistant", agentId));
     } catch (e) {
-      const errMsg = makeMessage(`⚠ Error: ${e.message}`, "assistant", activeAgent);
-      setChatsByAgent((p) => ({ ...p, [activeAgent]: [...p[activeAgent], errMsg] }));
+      if (!controller.signal.aborted) {
+        append({ ...makeMessage(`⚠ Error: ${e.message}`, "assistant", agentId), error: true });
+      }
     } finally {
-      setLoading(false);
+      if (requestsRef.current[agentId] === controller) {
+        setLoadingByAgent((p) => ({ ...p, [agentId]: false }));
+      }
     }
   };
 
   const handleKey = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); handleSend(); }
   };
 
-  const clearChat = () => setChatsByAgent((p) => ({ ...p, [activeAgent]: [] }));
+  const clearChat = () => {
+    requestsRef.current[activeAgent]?.abort();
+    setLoadingByAgent((p) => ({ ...p, [activeAgent]: false }));
+    setChatsByAgent((p) => ({ ...p, [activeAgent]: [] }));
+  };
 
   return (
     <>
@@ -528,7 +506,7 @@ export default function App() {
         /* ── Bottom Nav (Mobile) ── */
         .bottom-nav {
           display: none;
-          position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+          flex-shrink: 0; z-index: 50;
           background: var(--glass);
           backdrop-filter: blur(10px);
           border-top: 1px solid var(--border);
@@ -570,13 +548,15 @@ export default function App() {
 
         /* ── Responsive: Mobile ── */
         @media (max-width: 680px) {
+          .app { flex-direction: column; height: 100dvh; }
+          .chat-area { min-height: 0; }
           .sidebar { display: none; }
           .bottom-nav { display: block; }
           .chat-header { padding: 12px 14px; }
-          .messages { padding: 14px 10px 80px; }
-          .input-bar { padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
+          .messages { padding: 14px 10px; }
+          .input-bar { padding: 10px; }
           .bubble { max-width: 88%; font-size: 13px; }
-          .toast { bottom: 96px; }
+          .toast { bottom: 140px; }
         }
       `}</style>
 
@@ -637,7 +617,7 @@ export default function App() {
                 <div className="header-sub">
                   {activeAgent === "Developer" && "Node.js · Cloud · APIs"}
                   {activeAgent === "Legal" && "SA Labour Law · CCMA · LRA"}
-                  {activeAgent === "Reporter" && "Social Trends · Content Strategy"}
+                  {activeAgent === "Reporter" && "Social Media · Content Strategy"}
                   {activeAgent === "Security" && "Kali Linux · White-hat Auditing"}
                 </div>
               </div>
@@ -648,7 +628,7 @@ export default function App() {
             </div>
           </header>
 
-          <div className="messages">
+          <div className="messages" onClick={handleCodeCopy}>
             {messages.length === 0 ? (
               <div className="empty-state" style={{ "--accent": agent.accent, "--glow": agent.glow }}>
                 <div className="empty-icon">{agent.icon}</div>
@@ -656,7 +636,7 @@ export default function App() {
                 <div className="empty-sub">
                   {activeAgent === "Developer" && "Ask me about Node.js, deployment pipelines, REST APIs, Docker, or cloud architecture."}
                   {activeAgent === "Legal" && "Ask about South African labour law, CCMA procedures, disciplinary hearings, or employment contracts."}
-                  {activeAgent === "Reporter" && "Ask about trending topics, content strategies, LinkedIn hooks, or viral caption frameworks."}
+                  {activeAgent === "Reporter" && "Ask about content strategies, LinkedIn hooks, hashtags, or viral caption frameworks."}
                   {activeAgent === "Security" && "Ask about Kali tools, pen testing methodology, network recon, or CTF challenges."}
                 </div>
                 <div className="prompt-chips">
@@ -666,7 +646,7 @@ export default function App() {
                   {activeAgent === "Legal" && ["Unfair dismissal claim", "CCMA conciliation", "Retrenchment checklist"].map((c) => (
                     <button key={c} className="chip" onClick={() => setInput(c)}>{c}</button>
                   ))}
-                  {activeAgent === "Reporter" && ["LinkedIn viral hook formula", "Content calendar template", "Fintech trending hashtags"].map((c) => (
+                  {activeAgent === "Reporter" && ["LinkedIn viral hook formula", "Content calendar template", "Fintech hashtag ideas"].map((c) => (
                     <button key={c} className="chip" onClick={() => setInput(c)}>{c}</button>
                   ))}
                   {activeAgent === "Security" && ["nmap full scan flags", "Burp Suite intercept setup", "WiFi deauth test"].map((c) => (
