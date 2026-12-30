@@ -11,6 +11,12 @@ A chat dashboard with four specialist AI agents, each with its own instructions 
 
 Built with React and Vite, with a small Node.js server that calls the Claude API (`claude-sonnet-5-6`).
 
+## Demo
+
+The demo shows the interface with prewritten sample replies. It needs no API key and calls no AI model.
+
+`npm install && npm run demo`
+
 ## Run it
 
 You need Node.js 22.12 or later and your own Anthropic API access. API usage is billed by Anthropic and is separate from a claude.ai subscription.
@@ -33,6 +39,7 @@ Tests: `npm test`
 | `markdown.js` | Safe rendering of replies |
 | `server/app.js` | Checks requests and calls the model |
 | `server/agents.js` | Each agent's instructions |
+| `demo.js`, `prompts.js` | Sample replies and suggested prompts |
 
 ## Security
 
@@ -45,6 +52,6 @@ Tests: `npm test`
 
 As shipped, the server listens on your own computer only. **Do not expose it to the internet as it is:** it has no sign-in and no rate limit, so anyone who found it could spend your API credit. Add both first.
 
-This app cannot run on GitHub Pages, which only serves static files and cannot keep a key secret.
+The full app cannot run on GitHub Pages, which only serves static files and cannot keep a key secret. The demo can.
 
 Conversations are held in the browser tab and are lost on refresh.

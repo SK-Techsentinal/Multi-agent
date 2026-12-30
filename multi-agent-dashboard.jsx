@@ -1,5 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { parseMarkdown } from "./markdown.js";
+import { PROMPTS } from "./prompts.js";
+import { sampleReply } from "./demo.js";
+
+// Built with `--mode demo`: prewritten replies, no server and no model calls
+const DEMO = import.meta.env.MODE === "demo";
 
 // ── Option Set: AgentType ──────────────────────────────────────────────────
 const AGENTS = {
@@ -66,6 +71,10 @@ function handleCodeCopy(e) {
 
 // ── API call (through our own server, which holds the key) ─────────────────
 async function askAgent(agentId, messages, signal) {
+  if (DEMO) {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return sampleReply(messages.at(-1).content);
+  }
   // Error notices are for the screen only; never send them back to the model
   const history = messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }));
   const res = await fetch("/api/chat", {
@@ -105,6 +114,7 @@ function MessageBubble({ msg, agent, onCopy }) {
         <div className="bubble-content" dangerouslySetInnerHTML={{ __html: parseMarkdown(msg.content) }} />
         <div className="bubble-footer">
           <span className="ts">{formatTime(msg.timestamp)}</span>
+          {msg.sample && <span className="sample-tag">Sample reply</span>}
           {!isUser && (
             <button className="copy-msg-btn" title="Copy message" onClick={() => onCopy(msg.content)}>
               ⎘
@@ -157,7 +167,7 @@ export default function App() {
     setLoadingByAgent((p) => ({ ...p, [agentId]: true }));
     try {
       const reply = await askAgent(agentId, updated, controller.signal);
-      if (!controller.signal.aborted) append(makeMessage(reply, "assistant", agentId));
+      if (!controller.signal.aborted) append({ ...makeMessage(reply, "assistant", agentId), sample: DEMO });
     } catch (e) {
       if (!controller.signal.aborted) {
         append({ ...makeMessage(`⚠ Error: ${e.message}`, "assistant", agentId), error: true });
@@ -347,6 +357,15 @@ export default function App() {
           transition: all 0.2s;
         }
         .icon-btn:hover { color: var(--text); border-color: var(--accent); box-shadow: 0 0 10px var(--glow); }
+
+        .demo-banner {
+          padding: 8px 16px; font-size: 12px; text-align: center; flex-shrink: 0;
+          background: rgba(255,183,77,0.14); color: #FFB74D; border-bottom: 1px solid var(--border);
+        }
+        .sample-tag {
+          font-size: 10px; font-family: var(--font-mono); color: #FFB74D;
+          border: 1px solid rgba(255,183,77,0.4); border-radius: 10px; padding: 1px 8px;
+        }
 
         /* ── Messages ── */
         .messages {
@@ -628,6 +647,10 @@ export default function App() {
             </div>
           </header>
 
+          {DEMO && (
+            <div className="demo-banner" role="note">Demo: replies are prewritten samples. No AI model is called.</div>
+          )}
+
           <div className="messages" onClick={handleCodeCopy}>
             {messages.length === 0 ? (
               <div className="empty-state" style={{ "--accent": agent.accent, "--glow": agent.glow }}>
@@ -640,16 +663,7 @@ export default function App() {
                   {activeAgent === "Security" && "Ask about Kali tools, pen testing methodology, network recon, or CTF challenges."}
                 </div>
                 <div className="prompt-chips">
-                  {activeAgent === "Developer" && ["Deploy to Render", "NestJS auth guard", "Docker multi-stage build"].map((c) => (
-                    <button key={c} className="chip" onClick={() => setInput(c)}>{c}</button>
-                  ))}
-                  {activeAgent === "Legal" && ["Unfair dismissal claim", "CCMA conciliation", "Retrenchment checklist"].map((c) => (
-                    <button key={c} className="chip" onClick={() => setInput(c)}>{c}</button>
-                  ))}
-                  {activeAgent === "Reporter" && ["LinkedIn viral hook formula", "Content calendar template", "Fintech hashtag ideas"].map((c) => (
-                    <button key={c} className="chip" onClick={() => setInput(c)}>{c}</button>
-                  ))}
-                  {activeAgent === "Security" && ["nmap full scan flags", "Burp Suite intercept setup", "WiFi deauth test"].map((c) => (
+                  {PROMPTS[activeAgent].map((c) => (
                     <button key={c} className="chip" onClick={() => setInput(c)}>{c}</button>
                   ))}
                 </div>
