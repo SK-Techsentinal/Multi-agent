@@ -134,7 +134,7 @@ export default function App() {
   const [input, setInput] = useState("");
   const [loadingByAgent, setLoadingByAgent] = useState({});
   const [copied, setCopied] = useState(false);
-  const bottomRef = useRef(null);
+  const messagesRef = useRef(null);
   const textareaRef = useRef(null);
   const requestsRef = useRef({});
 
@@ -143,7 +143,10 @@ export default function App() {
   const loading = Boolean(loadingByAgent[activeAgent]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Scroll the message list only. scrollIntoView would also move the whole page,
+    // which can push the header off screen on phones and tablets.
+    const box = messagesRef.current;
+    if (box) box.scrollTo({ top: messages.length ? box.scrollHeight : 0, behavior: "smooth" });
   }, [messages, loading]);
 
   const copyToClipboard = useCallback((text) => {
@@ -228,6 +231,7 @@ export default function App() {
         .app {
           display: flex;
           height: 100vh;
+          height: 100dvh; /* the visible height, allowing for browser bars */
           width: 100vw;
           overflow: hidden;
           transition: all 0.3s ease;
@@ -566,7 +570,7 @@ export default function App() {
 
         /* ── Responsive: Mobile ── */
         @media (max-width: 680px) {
-          .app { flex-direction: column; height: 100dvh; }
+          .app { flex-direction: column; }
           .chat-area { min-height: 0; }
           .sidebar { display: none; }
           .bottom-nav { display: block; }
@@ -650,7 +654,7 @@ export default function App() {
             <div className="demo-banner" role="note">Demo: replies are prewritten samples. No AI model is called.</div>
           )}
 
-          <div className="messages" onClick={handleCodeCopy}>
+          <div className="messages" ref={messagesRef} onClick={handleCodeCopy}>
             {messages.length === 0 ? (
               <div className="empty-state" style={{ "--accent": agent.accent, "--glow": agent.glow }}>
                 <div className="empty-icon">{agent.icon}</div>
@@ -682,7 +686,6 @@ export default function App() {
                 </div>
               </div>
             )}
-            <div ref={bottomRef} />
           </div>
 
           <div className="input-bar" style={{ "--accent": agent.accent, "--glow": agent.glow }}>
